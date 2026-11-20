@@ -15,10 +15,10 @@ void DrawRect(Renderer* renderer, int32_t X, int32_t Y, int32_t width, int32_t h
 {
 	Buffer *buffer = &renderer->buffer;
 	
-    int32_t StartX = X;
-    int32_t EndX   = X + width;
-    int32_t StartY = Y;
-    int32_t EndY   = Y + height;
+    int StartX = X;
+    int EndX   = X + width;
+    int StartY = Y;
+    int EndY   = Y + height;
 
 	CLAMP(StartX, 0, buffer->width);
 	CLAMP(EndX, 0, buffer->width);
@@ -108,13 +108,6 @@ void DrawLine(Renderer *renderer, Line line, uint32_t color)
 	}
 }
 
-void DrawTriangle(Renderer* renderer, Triangle t)
-{
-    DrawLine(renderer, (Line){t.p1.x, t.p1.y, t.p2.x, t.p2.y}, 0xff00aa44);
-    DrawLine(renderer, (Line){t.p2.x, t.p2.y, t.p3.x, t.p3.y}, 0xff00aa44);
-    DrawLine(renderer, (Line){t.p3.x, t.p3.y, t.p1.x, t.p1.y}, 0xff00aa44);
-}
-
 void drawBackground(Renderer *renderer, Color color) {
 	DrawRect(renderer, 0, 0, renderer->buffer.width, renderer->buffer.height, color.raw);
 }
@@ -125,11 +118,51 @@ Vec2i projectVertexToScreen(Renderer *renderer, Vec4 vertex, Mat4 mvp) {
 	Vec2i screen = {NDC_TO_VIEWPORT(ndc.x, renderer->buffer.width), NDC_TO_VIEWPORT(ndc.y, renderer->buffer.height)};
 }
 
+void DrawTriangle(Renderer* renderer, TriangleV2i triangle)
+{
+    DrawLine(renderer, (Line){triangle.p1.x, triangle.p1.y, triangle.p2.x, triangle.p2.y}, 0xff00aa44);
+    DrawLine(renderer, (Line){triangle.p2.x, triangle.p2.y, triangle.p3.x, triangle.p3.y}, 0xff00aa44);
+    DrawLine(renderer, (Line){triangle.p3.x, triangle.p3.y, triangle.p1.x, triangle.p1.y}, 0xff00aa44);
+}
+
+
+void drawModel(Renderer *renderer, Model *model, Mat4 vp_mat) {
+	Mat4 translate = M4Translate(model->position);
+	Mat4 rotate = M4RotateAngles(model->orientation);
+	Mat4 scale = M4ScaleV3(model->scale);
+	Mat4 id = M4Identity();
+	Mat4 model_mat = M4MulM4(scale, M4MulM4(rotate, translate));
+	Mat4 mvp_mat = M4MulM4(vp_mat, model_mat);
+
+	DaInt faces = model->faces;
+	DaVec3 vertices = model->vertices;
+	
+	int counter = 0;
+	TriangleV2i t = {0};
+	for (size_t i = 0; i < faces.count; ++i) {
+		Vec4 v4 = {.xyz = vertices.items[faces.items[i]], 1.f};
+		t.points[counter] = projectVertexToScreen(renderer, v4, mvp_mat);
+		
+		if (counter == 2) DrawTriangle(renderer, t);		
+		
+		counter = (counter + 1) % 3;
+	}
+}
+
 void DoRender(Renderer* renderer, Scene *scene)
 {
 	Color bg_color = {0};
-	
 	drawBackground(renderer, bg_color);
+
+	Camera *cur_camera = &scene->cameras.items[scene->active_camera];
+	Mat4 proj = M4Perspective(cur_camera->fov, cur_camera->aspect_ratio, cur_camera->z_near, cur_camera->z_far);
+	Mat4 view = M4LookAt(cur_camera->position, cur_camera->target, cur_camera->up);
+	Mat4 vp_mat = M4MulM4(proj, view);
+	
+	DaModel models = scene->models;
+	for (size_t i = 0; i < models.count; ++i) {
+		drawModel(renderer, models.items + i, vp_mat);
+	}
 }
 
 int main()
@@ -188,11 +221,8 @@ int main()
 	Buffer *buffer = &renderer.buffer;
 
 	Scene scene = {0};
-	Camera c = {.position = {0.f, 0.f, 5.f}};
-	Model m = {0};
-	da_append(&scene.cameras, c);
-	da_append(&scene.models, m);
-
+	da_append(&scene.cameras, camera());
+	da_append(&scene.models, cube());
 	
     /* int StepSize = 5; */
 

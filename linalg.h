@@ -1124,6 +1124,20 @@ Mat4 M4Rotate(float theta, Vec3 axis)
     return result;
 }
 
+Mat4 M4RotateAngles(Vec3 angles)
+{
+	float x = angles.x;
+	float y = angles.y;
+	float z = angles.z;
+	
+    Mat4 result = M4Rotate(z, (Vec3){0.f, 0.f, 1.f});
+    result = M4MulM4(result, M4Rotate(y, (Vec3){0.f, 1.f, 0.f}));
+	result = M4MulM4(result, M4Rotate(x, (Vec3){1.f, 0.f, 0.f}));
+	
+    return result;
+}
+
+
 Mat4 M4RotateV(Vec3 source, Vec3 dest)
 {
     Mat4 result;
@@ -1174,14 +1188,14 @@ Mat4 M4Orthographic(float left, float right, float bottom, float top, float zNea
     return result;
 }
 
-Mat4 M4Perspective(float fov, float aspect, float zNear, float zFar)
+Mat4 M4Perspective(float fov, float aspect, float z_near, float z_far)
 {
     Mat4 result;
-    float top   = zNear * tan(fov / 2);
+    float top   = z_near * tan(fov / 2);
     float right = top * aspect;
-    result      = M4Diag(zNear / right, zNear / top, (zNear + zFar) / (zNear - zFar), 0.f);
+    result      = M4Diag(z_near / right, z_near / top, (z_near + z_far) / (z_near - z_far), 0.f);
     result.s32  = -1;
-    result.s23  = (2 * zNear * zFar) / (zNear - zFar);
+    result.s23  = (2 * z_near * z_far) / (z_near - z_far);
     return result;
 }
 

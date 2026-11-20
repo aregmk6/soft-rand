@@ -28,6 +28,12 @@ typedef union {
 
 typedef struct {
     Vec2i p1, p2, p3;
+	Vec2i points[3];
+} TriangleV2i;
+
+typedef union {
+    Vec3 p1, p2, p3;
+	Vec3 points[3];
 } Triangle;
 
 typedef struct {
@@ -47,7 +53,7 @@ typedef struct {
 typedef struct {
 	Vec3 position;
 	Vec3 orientation;
-	Vec3 up;
+	Vec3 scale;
 	
 	DaVec3 vertices;
 	DaInt faces;
@@ -57,14 +63,14 @@ typedef struct {
 
 typedef struct {
 	Vec3 position;
-	Vec3 orientation;
+	Vec3 target;
 	Vec3 up;
 	
 	float fov;
 	float z_near;
 	float z_far;
 	float aspect_ratio; // w/h
-
+	
 	float ortho_height;
 } Camera;
 
@@ -82,7 +88,10 @@ typedef struct {
 
 typedef struct {
 	DaModel models;
-	DaCamera cameras;	
+	DaCamera cameras;
+
+	size_t active_camera;
+
 } Scene;
 
 typedef struct {

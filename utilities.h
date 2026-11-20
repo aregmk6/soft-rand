@@ -124,7 +124,20 @@ typedef struct {
 #include <math.h>
 #include "interfaces.h"
 
-static Model MakePrimitiveCube()
+Camera camera() {
+	Camera c = {.position = {0.f, 0.f, 5.f},
+				.target = {0.f, 0.f, 0.f},
+				.up = {0.f, 0.f, 0.f},
+				.fov = 60.f,
+				.z_near = 0.1f,
+				.z_far = 10.f,
+				.aspect_ratio = 1.f,
+				.ortho_height = 400.f,
+	};
+	return c;
+}
+
+Model cube()
 {
     Vec3 CubeVertices[] = {
         (Vec3){0.0f, 0.0f, 0.0f}, (Vec3){0.0f, 0.0f, 1.0f}, (Vec3){0.0f, 1.0f, 0.0f}, (Vec3){0.0f, 1.0f, 1.0f},
@@ -141,11 +154,11 @@ static Model MakePrimitiveCube()
 
     Model m = {0};
 
-    for (int i = 0; i < sizeof(CubeVertices) / sizeof(CubeVertices[0]); ++i) {
+    for (size_t i = 0; i < sizeof(CubeVertices) / sizeof(CubeVertices[0]); ++i) {
         da_append(&m.vertices, CubeVertices[i]);
     }
 
-    for (int i = 0; i < sizeof(CubeFaces) / sizeof(CubeFaces[0]); ++i) {
+    for (size_t i = 0; i < sizeof(CubeFaces) / sizeof(CubeFaces[0]); ++i) {
         da_append(&m.faces, CubeFaces[i]);
     }
 
@@ -165,12 +178,16 @@ static Model MakePrimitiveCube()
     m.bound_box_corners[6] = (Vec3){max_x, max_y, max_z};
     m.bound_box_corners[7] = (Vec3){max_x, min_y, max_z};
 
+	m.position = (Vec3){0.f, 0.f, 0.f};
+	m.orientation = (Vec3){0.f, 0.f, 0.f};
+	m.scale = (Vec3){1.f, 1.f, 1.f};
+	
     return m;
 }
 
 // Insperation taken from this blog post:
 // https://danielsieger.com/blog/2021/03/27/generating-spheres.html
-static Model MakePrimitiveSphere(int stacks, int slices)
+Model sphere(int stacks, int slices)
 {
     Model model = {0};
     
@@ -246,6 +263,11 @@ static Model MakePrimitiveSphere(int stacks, int slices)
             da_append(&model.faces, i3);
         }
     }
+
+	model.position = (Vec3){0.f, 0.f, 0.f};
+	model.orientation = (Vec3){0.f, 0.f, 0.f};
+	model.scale = (Vec3){1.f, 1.f, 1.f};
+
 
     return model;
 }
