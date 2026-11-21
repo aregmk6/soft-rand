@@ -13,6 +13,8 @@
 
 #include <math.h>
 
+#define DEG_TO_RAD(d) ((d) * (M_PI / 180.f))
+
 typedef union Vec2i {
     struct {
         int x, y;

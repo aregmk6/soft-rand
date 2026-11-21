@@ -125,12 +125,12 @@ typedef struct {
 #include "interfaces.h"
 
 Camera camera() {
-	Camera c = {.position = {0.f, 0.f, 5.f},
+	Camera c = {.position = {0.f, 0.f, 20.f},
 				.target = {0.f, 0.f, 0.f},
-				.up = {0.f, 0.f, 0.f},
+				.up = {0.f, 1.f, 0.f},
 				.fov = 60.f,
 				.z_near = 0.1f,
-				.z_far = 10.f,
+				.z_far = 100.f,
 				.aspect_ratio = 1.f,
 				.ortho_height = 400.f,
 	};
@@ -149,7 +149,7 @@ Model cube()
     }
 
     static int CubeFaces[] = {
-        1, 7, 5, 1, 3, 7, 2, 8, 4, 2, 6, 8, 1, 6, 2, 1, 5, 6, 3, 8, 7, 3, 4, 8, 1, 4, 3, 1, 2, 4, 5, 8, 6, 5, 7, 8,
+        1 - 1, 7 - 1, 5 - 1, 1 - 1, 3 - 1, 7 - 1, 2 - 1, 8 - 1, 4 - 1, 2 - 1, 6 - 1, 8 - 1, 1 - 1, 6 - 1, 2 - 1, 1 - 1, 5 - 1, 6 - 1, 3 - 1, 8 - 1, 7 - 1, 3 - 1, 4 - 1, 8 - 1, 1 - 1, 4 - 1, 3 - 1, 1 - 1, 2 - 1, 4 - 1, 5 - 1, 8 - 1, 6 - 1, 5 - 1, 7 - 1, 8 - 1,
     };
 
     Model m = {0};
@@ -195,7 +195,7 @@ Model sphere(int stacks, int slices)
     Vec3 bottom_vertex = {0.0f, -1.0f, 0.0f};
 
     da_append(&model.vertices, top_vertex);
-    int top_vertex_index = model.vertices.count;
+    int top_vertex_index = 0;
     const float radius   = 1.0f;
     for (int i = 0; i < stacks - 1; ++i) {
         float phi = M_PI * (float)(i + 1) / (float)(stacks);
@@ -223,21 +223,17 @@ Model sphere(int stacks, int slices)
     model.bound_box_corners[7] = (Vec3){max_x, min_y, max_z};
 
     da_append(&model.vertices, bottom_vertex);
-    int bottom_vertex_index = model.vertices.count;
+    int bottom_vertex_index = model.vertices.count - 1;
 
     for (int i = 0; i < slices; ++i) {
         int i0 = i + 1;
         int i1 = (i + 1) % slices + 1;
-        i0 += 1;
-        i1 += 1; // randerer uses vertices as one based (maybe TODO for later if I'm not lazy)
         da_append(&model.faces, top_vertex_index);
         da_append(&model.faces, i1);
         da_append(&model.faces, i0);
 
         i0 = i + slices * (stacks - 2) + 1;
         i1 = (i + 1) % slices + slices * (stacks - 2) + 1;
-        i0 += 1;
-        i1 += 1;
         da_append(&model.faces, bottom_vertex_index);
         da_append(&model.faces, i0);
         da_append(&model.faces, i1);
@@ -251,10 +247,6 @@ Model sphere(int stacks, int slices)
             int i1 = j0 + (i + 1) % slices;
             int i2 = j1 + (i + 1) % slices;
             int i3 = j1 + i;
-            i0 += 1;
-            i1 += 1;
-            i2 += 1;
-            i3 += 1;
             da_append(&model.faces, i0);
             da_append(&model.faces, i1);
             da_append(&model.faces, i2);

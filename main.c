@@ -1,8 +1,11 @@
+
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
+#include <time.h>
 
 #define LINALG_IMPLEMENTATION
 #include "linalg.h"
@@ -10,6 +13,26 @@
 #include "interfaces.h"
 
 #define STATUS_ERROR 0
+
+int64_t get_time_nsec() {
+	struct timespec ts;
+	int res = clock_gettime(CLOCK_MONOTONIC, &ts);
+	if (res < 0) {
+		fprintf(stderr, "clock_gettime failed\n");
+		exit(1);
+	}
+	return (int64_t)ts.tv_sec * 1e9 + (int64_t)ts.tv_nsec;
+}
+
+int64_t get_time_usec() {
+	int64_t nsec = get_time_nsec();
+	return nsec / 1000;
+}
+
+int64_t get_time_msec() {
+	int64_t nsec = get_time_nsec();
+	return nsec / 1e6;
+}
 
 void DrawRect(Renderer* renderer, int32_t X, int32_t Y, int32_t width, int32_t height, uint32_t color)
 {
@@ -41,14 +64,23 @@ void swap(int* a, int* b)
     *b       = temp;
 }
 
+bool outside(int x, int y, int w, int h) {
+	return (x < 0 || x >= w || y < 0 || y >= h);
+} 
+
 void DrawLine(Renderer *renderer, Line line, uint32_t color)
 {
+	if ((INT_MIN == (line.x0) && INT_MIN == (line.y0)) || (INT_MIN == (line.x1) && INT_MIN == (line.y1))) return;
+	
 	Buffer *buffer = &renderer->buffer;
+	int width = buffer->width;
+	int height = buffer->height;
 	
 	if (line.y0 == line.y1) {
 		if (line.x0 > line.x1) swap(&line.x0, &line.x1);
 		int y = line.y0;
 		for (int x = line.x0; x <= line.x1; ++x) {
+			if (outside(x, y, width, height)) continue;
 			uint32_t* pixel = (uint32_t*)((uint32_t*)buffer->memory + y * buffer->width + x);
 			*pixel          = color;
 		}
@@ -59,6 +91,7 @@ void DrawLine(Renderer *renderer, Line line, uint32_t color)
 		if (line.y0 > line.y1) swap(&line.y0, &line.y1);
 		int x = line.x0;
 		for (int y = line.y0; y <= line.y1; ++y) {
+			if (outside(x, y, width, height)) continue;
 			uint32_t* pixel = (uint32_t*)((uint32_t*)buffer->memory + y * buffer->width + x);
 			*pixel          = color;
 		}
@@ -73,17 +106,18 @@ void DrawLine(Renderer *renderer, Line line, uint32_t color)
 
 		int y       = line.y0;
 		int y_delta = line.y1 > line.y0 ? line.y1 - line.y0 : line.y0 - line.y1;
-		int error   = y_delta;
+		int error   = 2 * (y_delta - (line.x1 - line.x0));
 
 		for (int x = line.x0; x <= line.x1; ++x) {
+			if (outside(x, y, width, height)) continue;
+			uint32_t* pixel = (uint32_t*)((uint32_t*)buffer->memory + y * buffer->width + x);
+			*pixel          = color;
 			if (error < 0) {
 				error += 2 * y_delta;
 			} else {
 				y = line.y1 > line.y0 ? y + 1 : y - 1;
 				error += 2 * (y_delta - (line.x1 - line.x0));
 			}
-			uint32_t* pixel = (uint32_t*)((uint32_t*)buffer->memory + y * buffer->width + x);
-			*pixel          = color;
 		}
 	} else {
 		if (line.y0 > line.y1) {
@@ -93,36 +127,70 @@ void DrawLine(Renderer *renderer, Line line, uint32_t color)
 
 		int y       = line.x0;
 		int y_delta = line.x1 > line.x0 ? line.x1 - line.x0 : line.x0 - line.x1;
-		int error   = y_delta;
+		int error   = 2 * (y_delta - (line.y1 - line.y0));
 
 		for (int x = line.y0; x <= line.y1; ++x) {
+			if (outside(y, x, width, height)) continue;
+			uint32_t* pixel = (uint32_t*)((uint32_t*)buffer->memory + x * buffer->width + y);
+			*pixel          = color;
 			if (error < 0) {
 				error += 2 * y_delta;
 			} else {
 				y = line.x1 > line.x0 ? y + 1 : y - 1;
 				error += 2 * (y_delta - (line.y1 - line.y0));
 			}
-			uint32_t* pixel = (uint32_t*)((uint32_t*)buffer->memory + x * buffer->width + y);
-			*pixel          = color;
 		}
 	}
 }
 
-void drawBackground(Renderer *renderer, Color color) {
+void colorfulBackground(Renderer *renderer) {
+	Buffer *buffer = &renderer->buffer;
+	int width = buffer->width;
+	int height = buffer->height;
+
+	Color tint = {.raw = 0xffffffff};
+	
+    int StartX = 0;
+    int EndX   = width;
+    int StartY = 0;
+    int EndY   = height;
+
+	CLAMP(StartX, 0, width);
+	CLAMP(EndX, 0, width);
+
+	CLAMP(StartY, 0, height);
+	CLAMP(EndY, 0, height);
+
+	int counter = 0;
+    for (int Y = StartY; Y < EndY; ++Y) {
+        for (int X = StartX; X < EndX; ++X) {
+            uint32_t* Pixel = (uint32_t*)((uint32_t*)buffer->memory + Y * width + X);
+            Vec4 tmp        = (Vec4){(((float)X / (float)(width)) * tint.r), 
+        					         (((float)Y / (float)(height)) * tint.g),
+    						         (((float)(width - X) / (float)(width)) * tint.b), tint.a};
+			*Pixel = 0 + ((int)tmp.a << 24) + ((int)tmp.r << 16) + ((int)tmp.g << 8) + ((int)tmp.b << 0);
+		}
+	}
+}
+
+void clearBackground(Renderer *renderer, Color color) {
 	DrawRect(renderer, 0, 0, renderer->buffer.width, renderer->buffer.height, color.raw);
 }
 
 Vec2i projectVertexToScreen(Renderer *renderer, Vec4 vertex, Mat4 mvp) {
+	int h = renderer->buffer.height;
 	Vec4 clip = M4MulV4(mvp, vertex);
+	if (clip.w <= 0) return (Vec2i){INT_MIN, INT_MIN};
 	Vec2 ndc = V2DivS((Vec2){clip.x, clip.y}, clip.w);
-	Vec2i screen = {NDC_TO_VIEWPORT(ndc.x, renderer->buffer.width), NDC_TO_VIEWPORT(ndc.y, renderer->buffer.height)};
+	Vec2i screen = {NDC_TO_VIEWPORT(ndc.x, renderer->buffer.width), h - 1 - NDC_TO_VIEWPORT(ndc.y, renderer->buffer.height)};
+	return screen;
 }
 
 void DrawTriangle(Renderer* renderer, TriangleV2i triangle)
 {
-    DrawLine(renderer, (Line){triangle.p1.x, triangle.p1.y, triangle.p2.x, triangle.p2.y}, 0xff00aa44);
-    DrawLine(renderer, (Line){triangle.p2.x, triangle.p2.y, triangle.p3.x, triangle.p3.y}, 0xff00aa44);
-    DrawLine(renderer, (Line){triangle.p3.x, triangle.p3.y, triangle.p1.x, triangle.p1.y}, 0xff00aa44);
+    DrawLine(renderer, (Line){triangle.p1.x, triangle.p1.y, triangle.p2.x, triangle.p2.y}, 0xffffffff);
+    DrawLine(renderer, (Line){triangle.p2.x, triangle.p2.y, triangle.p3.x, triangle.p3.y}, 0xffffffff);
+    DrawLine(renderer, (Line){triangle.p3.x, triangle.p3.y, triangle.p1.x, triangle.p1.y}, 0xffffffff);
 }
 
 
@@ -131,7 +199,7 @@ void drawModel(Renderer *renderer, Model *model, Mat4 vp_mat) {
 	Mat4 rotate = M4RotateAngles(model->orientation);
 	Mat4 scale = M4ScaleV3(model->scale);
 	Mat4 id = M4Identity();
-	Mat4 model_mat = M4MulM4(scale, M4MulM4(rotate, translate));
+	Mat4 model_mat = M4MulM4(translate, M4MulM4(rotate, scale));
 	Mat4 mvp_mat = M4MulM4(vp_mat, model_mat);
 
 	DaInt faces = model->faces;
@@ -141,7 +209,8 @@ void drawModel(Renderer *renderer, Model *model, Mat4 vp_mat) {
 	TriangleV2i t = {0};
 	for (size_t i = 0; i < faces.count; ++i) {
 		Vec4 v4 = {.xyz = vertices.items[faces.items[i]], 1.f};
-		t.points[counter] = projectVertexToScreen(renderer, v4, mvp_mat);
+		Vec2i screen = projectVertexToScreen(renderer, v4, mvp_mat);
+		t.points[counter] = screen;
 		
 		if (counter == 2) DrawTriangle(renderer, t);		
 		
@@ -151,11 +220,10 @@ void drawModel(Renderer *renderer, Model *model, Mat4 vp_mat) {
 
 void DoRender(Renderer* renderer, Scene *scene)
 {
-	Color bg_color = {0};
-	drawBackground(renderer, bg_color);
-
+	colorfulBackground(renderer);
+		
 	Camera *cur_camera = &scene->cameras.items[scene->active_camera];
-	Mat4 proj = M4Perspective(cur_camera->fov, cur_camera->aspect_ratio, cur_camera->z_near, cur_camera->z_far);
+	Mat4 proj = M4Perspective(DEG_TO_RAD(cur_camera->fov), cur_camera->aspect_ratio, cur_camera->z_near, cur_camera->z_far);
 	Mat4 view = M4LookAt(cur_camera->position, cur_camera->target, cur_camera->up);
 	Mat4 vp_mat = M4MulM4(proj, view);
 	
@@ -163,6 +231,16 @@ void DoRender(Renderer* renderer, Scene *scene)
 	for (size_t i = 0; i < models.count; ++i) {
 		drawModel(renderer, models.items + i, vp_mat);
 	}
+}
+
+void updateScene(Scene *scene) {
+	float R = 8.f;
+	float theta = (float)get_time_msec() - (float)scene->start_time;
+	theta = DEG_TO_RAD(theta);
+	float speed = theta * 0.1f;
+	
+	Model *sphere = scene->models.items + 0;
+	sphere->position = (Vec3){R * cos(speed), 0.f, R * sin(speed)};
 }
 
 int main()
@@ -221,8 +299,17 @@ int main()
 	Buffer *buffer = &renderer.buffer;
 
 	Scene scene = {0};
-	da_append(&scene.cameras, camera());
-	da_append(&scene.models, cube());
+	scene.bg_color = (Color) {.raw = 0xff000000};
+	scene.start_time = get_time_msec();
+	
+	Camera c = camera();
+	c.position = (Vec3){0.f, 10.f, 20.f};
+	c.aspect_ratio = b.width / (float)b.height;
+	da_append(&scene.cameras, c);
+	
+	Model s = sphere(30, 30);
+	s.scale = (Vec3){5.f, 5.f, 5.f};
+	da_append(&scene.models, s);
 	
     /* int StepSize = 5; */
 
@@ -233,6 +320,7 @@ int main()
                      WindowWidth, WindowHeight, BitsPerPixel, BytesBetweenScanlines);
 
     int IsWindowOpen = 1;
+
     while (IsWindowOpen) {
 
         while (XPending(MainDisplay) > 0) {
@@ -285,8 +373,8 @@ int main()
             }
         }
 
-		Color bg_color = {.raw = 0x00000000};
-
+		clearBackground(&renderer, (Color){.raw = 0x00000000});
+		updateScene(&scene);
 		DoRender(&renderer, &scene);
 		
         int SourceX = 0;

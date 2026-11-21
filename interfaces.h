@@ -26,13 +26,17 @@ typedef union {
 	};
 } Color;
 
-typedef struct {
-    Vec2i p1, p2, p3;
+typedef union {
+	struct {
+		Vec2i p1, p2, p3;		
+	};
 	Vec2i points[3];
 } TriangleV2i;
 
 typedef union {
-    Vec3 p1, p2, p3;
+	struct {
+		Vec3 p1, p2, p3;		
+	};
 	Vec3 points[3];
 } Triangle;
 
@@ -92,6 +96,9 @@ typedef struct {
 
 	size_t active_camera;
 
+	int64_t start_time; // nanoseconds
+
+	Color bg_color;
 } Scene;
 
 typedef struct {
