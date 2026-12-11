@@ -420,10 +420,17 @@ Vec2 V2Lerp(Vec2 a, float t, Vec2 b)
 }
 
 float V2Dot(Vec2 v1, Vec2 v2)
-{
-    float result = v1.values[0] * v2.values[0] + v1.values[1] * v2.values[1];
+{	
+	float result = v1.values[0] * v2.values[0] + v1.values[1] * v2.values[1];
     return result;
 }
+
+float V2Cross(Vec2 v1, Vec2 v2)
+{
+    float result = v1.values[0] * v2.values[1] - v1.values[1] * v2.values[0];
+    return result;
+}
+
 
 float V2Length(Vec2 v)
 {

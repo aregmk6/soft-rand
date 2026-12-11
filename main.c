@@ -1,4 +1,3 @@
-
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <stdint.h>
@@ -13,6 +12,10 @@
 #include "interfaces.h"
 
 #define STATUS_ERROR 0
+
+#ifdef DEBUG_MODE
+#include "debug.h"
+#endif
 
 int64_t get_time_nsec() {
 	struct timespec ts;
@@ -177,13 +180,19 @@ void clearBackground(Renderer *renderer, Color color) {
 	DrawRect(renderer, 0, 0, renderer->buffer.width, renderer->buffer.height, color.raw);
 }
 
-Vec2i projectVertexToScreen(Renderer *renderer, Vec4 vertex, Mat4 mvp) {
-	int h = renderer->buffer.height;
-	Vec4 clip = M4MulV4(mvp, vertex);
-	if (clip.w <= 0) return (Vec2i){INT_MIN, INT_MIN};
-	Vec2 ndc = V2DivS((Vec2){clip.x, clip.y}, clip.w);
-	Vec2i screen = {NDC_TO_VIEWPORT(ndc.x, renderer->buffer.width), h - 1 - NDC_TO_VIEWPORT(ndc.y, renderer->buffer.height)};
+static inline Vec2i projectToScreen(int h, int w, Vec3 ndc) {
+	if (isnan(ndc.x)) return (Vec2i){INT_MIN, INT_MIN};
+	Vec2i screen = {NDC_TO_VIEWPORT(ndc.x, w), h - 1 - NDC_TO_VIEWPORT(ndc.y, h)};
 	return screen;
+}
+
+static inline Vec3 projectToNdc(Vec4 clip) {
+	if (clip.w <= 0) return (Vec3){NAN, NAN, NAN};
+	return V3DivS((Vec3){clip.x, clip.y, clip.z}, clip.w);
+}
+
+static inline Vec4 projectToClip(Vec4 vertex, Mat4 mvp) {
+	return M4MulV4(mvp, vertex);
 }
 
 void DrawTriangle(Renderer* renderer, TriangleV2i triangle)
@@ -193,8 +202,29 @@ void DrawTriangle(Renderer* renderer, TriangleV2i triangle)
     DrawLine(renderer, (Line){triangle.p3.x, triangle.p3.y, triangle.p1.x, triangle.p1.y}, 0xffffffff);
 }
 
+Vec3 getNormal(Triangle triangle) {
+	Vec3 AB = V3Sub(triangle.p2, triangle.p1);
+	Vec3 BC = V3Sub(triangle.p3, triangle.p2);
+	Vec3 normal = V3Cross(AB, BC);
+	return normal;
+}
 
-void drawModel(Renderer *renderer, Model *model, Mat4 vp_mat) {
+Vec3 getCenter(Triangle triangle) {
+	Vec3 addition = V3Add(V3Add(triangle.p1, triangle.p2), triangle.p3);
+	return V3DivS(addition, 3.f);
+}
+
+bool backFaceCheck(TriangleV2 tri) {
+	Vec2 AB = V2Sub(tri.p2, tri.p1);
+	Vec2 BC = V2Sub(tri.p3, tri.p2);
+	return (V2Cross(AB, BC) > 0);
+}
+
+void shade() {
+	
+}
+
+void drawModel(Renderer *renderer, Camera *camera, Model *model, Mat4 vp_mat) {
 	Mat4 translate = M4Translate(model->position);
 	Mat4 rotate = M4RotateAngles(model->orientation);
 	Mat4 scale = M4ScaleV3(model->scale);
@@ -206,19 +236,33 @@ void drawModel(Renderer *renderer, Model *model, Mat4 vp_mat) {
 	DaVec3 vertices = model->vertices;
 	
 	int counter = 0;
-	TriangleV2i t = {0};
+	TriangleV2i tri_2d = {0};
+	TriangleV2 tri_2d_ndc = {0};
+	Triangle tri_3d = {0};
 	for (size_t i = 0; i < faces.count; ++i) {
-		Vec4 v4 = {.xyz = vertices.items[faces.items[i]], 1.f};
-		Vec2i screen = projectVertexToScreen(renderer, v4, mvp_mat);
-		t.points[counter] = screen;
+		Vec4 v4 = {.x = vertices.items[faces.items[i]].x, .y = vertices.items[faces.items[i]].y, .z = vertices.items[faces.items[i]].z, .w = 1.f};
+		Vec4 clip = projectToClip(v4, mvp_mat);
+		Vec3 ndc = projectToNdc(clip);
+		Vec2i screen = projectToScreen(renderer->buffer.height, renderer->buffer.width, ndc);
+
+		tri_2d_ndc.points[counter] = ndc.xy;
+		tri_2d.points[counter] = screen;
+		tri_3d.points[counter] = (Vec3){v4.x, v4.y, v4.z};
 		
-		if (counter == 2) DrawTriangle(renderer, t);		
+		if (counter == 2) {
+			Vec3 normal = getNormal(tri_3d);
+			Vec3 center = getCenter(tri_3d);
+			Vec3 tri_to_cam = V3Sub(camera->position, center);
+			if (backFaceCheck(tri_2d_ndc)) {
+				DrawTriangle(renderer, tri_2d);					
+			}
+		}
 		
 		counter = (counter + 1) % 3;
 	}
 }
 
-void DoRender(Renderer* renderer, Scene *scene)
+void doRender(Renderer* renderer, Scene *scene)
 {
 	colorfulBackground(renderer);
 		
@@ -229,7 +273,7 @@ void DoRender(Renderer* renderer, Scene *scene)
 	
 	DaModel models = scene->models;
 	for (size_t i = 0; i < models.count; ++i) {
-		drawModel(renderer, models.items + i, vp_mat);
+		drawModel(renderer, cur_camera, models.items + i, vp_mat);
 	}
 }
 
@@ -274,28 +318,33 @@ int main()
     Window MainWindow = XCreateWindow(MainDisplay, RootWindow, WindowX, WindowY, WindowWidth, WindowHeight, BorderWidth,
                                       WindowDepth, WindowClass, WindowVisual, AttributeValueMask, &WindowAttributes);
 
+	XColor black = {0};
+	static char noData[] = { 0,0,0,0,0,0,0,0 };
+	Pixmap bitmapNoData = XCreateBitmapFromData(MainDisplay, MainWindow, noData, 8, 8);
+	Cursor invisibleCursor = XCreatePixmapCursor(MainDisplay, bitmapNoData, bitmapNoData, &black, &black, 0, 0);
+	XDefineCursor(MainDisplay, MainWindow, invisibleCursor);
+	
     XMapWindow(MainDisplay, MainWindow);
 
-    XStoreName(MainDisplay, MainWindow, "Moving rectangle. Use arrow keys to move.");
+    XStoreName(MainDisplay, MainWindow, "Software Rendered Poopoo");
 
     Atom WM_DELETE_WINDOW = XInternAtom(MainDisplay, "WM_DELETE_WINDOW", False);
     if (!XSetWMProtocols(MainDisplay, MainWindow, &WM_DELETE_WINDOW, 1)) {
         printf("Couldn't register WM_DELETE_WINDOW property \n");
     }
 
-    int BitsPerPixel  = 32;
-    int BytesPerPixel = BitsPerPixel / 8;
-    // int WindowBufferSize = WindowWidth * WindowHeight * BytesPerPixel;
-
-	// scene things
-    Buffer b = {};
-    b.width  = WindowWidth;
-    b.height = WindowHeight;
-    b.pitch  = b.width * BytesPerPixel;
-    b.size   = b.pitch * b.height;
-    b.memory = (uint8_t*)malloc(b.size);
+	int BitsPerPixel = 32;
+	int BytesPerPixel = 32 / 8;
 	
-	Renderer renderer = {.buffer = b};
+	Renderer renderer = {
+		.buffer = {
+			.width  = WindowWidth,             
+			.height = WindowHeight,            
+			.pitch  = WindowWidth * sizeof(uint32_t), 
+			.size   = WindowWidth * WindowHeight * sizeof(uint32_t),      
+			.memory = malloc(WindowWidth * WindowHeight * sizeof(uint32_t)),
+		},
+	};
 	Buffer *buffer = &renderer.buffer;
 
 	Scene scene = {0};
@@ -304,21 +353,17 @@ int main()
 	
 	Camera c = camera();
 	c.position = (Vec3){0.f, 10.f, 20.f};
-	c.aspect_ratio = b.width / (float)b.height;
+	c.aspect_ratio = buffer->width / (float)buffer->height;
 	da_append(&scene.cameras, c);
 	
 	Model s = sphere(30, 30);
 	s.scale = (Vec3){5.f, 5.f, 5.f};
 	da_append(&scene.models, s);
 	
-    /* int StepSize = 5; */
-
     int Offset                = 0;
     int BytesBetweenScanlines = 0;
-    XImage* WindowBuffer =
-        XCreateImage(MainDisplay, VisualInfo.visual, VisualInfo.depth, ZPixmap, Offset, (char*)buffer->memory,
+    XImage* WindowBuffer = XCreateImage(MainDisplay, VisualInfo.visual, VisualInfo.depth, ZPixmap, Offset, (char*)buffer->memory,
                      WindowWidth, WindowHeight, BitsPerPixel, BytesBetweenScanlines);
-
     int IsWindowOpen = 1;
 
     while (IsWindowOpen) {
@@ -364,7 +409,7 @@ int main()
                 buffer->height = WindowHeight;
                 buffer->pitch  = buffer->width * BytesPerPixel;
                 buffer->size   = buffer->pitch * buffer->height;
-                buffer->memory = (uint8_t*)malloc(buffer->size);
+                buffer->memory = malloc(buffer->size);
 
                 WindowBuffer =
                     XCreateImage(MainDisplay, VisualInfo.visual, VisualInfo.depth, ZPixmap, Offset,
@@ -375,7 +420,7 @@ int main()
 
 		clearBackground(&renderer, (Color){.raw = 0x00000000});
 		updateScene(&scene);
-		DoRender(&renderer, &scene);
+		doRender(&renderer, &scene);
 		
         int SourceX = 0;
         int SourceY = 0;
@@ -384,4 +429,7 @@ int main()
         XPutImage(MainDisplay, MainWindow, Context, WindowBuffer, SourceX, SourceY, DestX, DestY, WindowWidth,
                   WindowHeight);
     }
+
+	XFreeCursor(MainDisplay, invisibleCursor);
+	XFreePixmap(MainDisplay, bitmapNoData);
 }

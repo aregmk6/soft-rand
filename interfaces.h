@@ -28,6 +28,13 @@ typedef union {
 
 typedef union {
 	struct {
+		Vec2 p1, p2, p3;		
+	};
+	Vec2 points[3];
+} TriangleV2;
+
+typedef union {
+	struct {
 		Vec2i p1, p2, p3;		
 	};
 	Vec2i points[3];
@@ -41,7 +48,7 @@ typedef union {
 } Triangle;
 
 typedef struct {
-    uint8_t *memory;
+    uint32_t *memory;
     uint64_t size;
     uint32_t width;
     uint32_t height;
